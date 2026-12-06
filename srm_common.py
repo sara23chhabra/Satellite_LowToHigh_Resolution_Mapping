@@ -18,7 +18,9 @@ import numpy as np
 import cv2
 
 # ---- Folders ----
-PROJECT_DIR = os.path.expanduser("~/Documents/Sara/College/SRM")
+# The project folder is the folder this file sits in, so the code works on any
+# computer without editing (data/, models_v2/ and results_v2/ live next to the scripts).
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # ---- Which dataset to use ----
 #   "v1" = the first 8 tiles      (data/raw_tiles,    data/patches,    models,    results)
