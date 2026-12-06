@@ -1,0 +1,10 @@
+region,n_patches,psnr_db,ssim,sam_deg
+bengaluru_urban,18,30.986,0.7000,4.1588
+chilika_water,36,51.707,0.9881,1.2224
+corbett_forest,36,35.766,0.8855,2.1336
+delhi_urban,18,31.877,0.7303,4.6239
+jaisalmer_desert,18,35.671,0.8408,1.5109
+mandya_farmland,36,36.016,0.8889,2.8316
+mumbai_coastal,18,32.183,0.7483,4.1678
+punjab_farmland,18,34.285,0.7892,3.3893
+ALL,198,37.453,0.8485,2.7478

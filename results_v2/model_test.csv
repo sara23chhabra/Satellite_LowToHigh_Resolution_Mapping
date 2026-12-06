@@ -1,0 +1,4 @@
+model,blocks,features,parameters,best_val_psnr_db,gain_vs_bicubic_db,minutes
+small,8,64,927876,39.023,0.552,6.8
+deeper,16,64,1518724,39.056,0.584,8.8
+deep+wide,16,96,3411652,39.119,0.647,22.9

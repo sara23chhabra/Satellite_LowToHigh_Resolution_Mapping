@@ -1,0 +1,6 @@
+data/
+__pycache__/
+.DS_Store
+*.tif
+*.npy
+results_v2_small/

@@ -1,0 +1,4 @@
+fraction,n_patches,best_val_psnr_db,gain_vs_bicubic_db
+0.25,248,38.155,0.329
+0.50,495,38.172,0.346
+1.00,990,38.187,0.361

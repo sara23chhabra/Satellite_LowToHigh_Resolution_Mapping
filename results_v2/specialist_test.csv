@@ -1,0 +1,6 @@
+land_type,n_train,n_val,general_psnr_db,specialist_psnr_db,difference_db
+urban,559,108,31.874,31.874,0.001
+farmland,456,84,37.852,37.878,0.026
+desert,208,40,38.810,38.829,0.019
+forest,469,92,40.353,40.388,0.035
+water,478,96,47.748,47.779,0.030
