@@ -690,6 +690,59 @@ def render_error_rgb(err_map: np.ndarray, vmax: float) -> np.ndarray:
     rgba = matplotlib.colormaps["magma"](norm)
     return (rgba[..., :3] * 255).astype(np.uint8)
 
+def compute_ndvi(arr: np.ndarray) -> np.ndarray:
+    """compute normalized difference vegetation index from 4-band (B, G, R, NIR) reflectance."""
+    red = arr[..., 2].astype(np.float32)
+    nir = arr[..., 3].astype(np.float32)
+    return np.clip((nir - red) / (nir + red + 1e-8), -1.0, 1.0)
+
+
+def render_ndvi_rgb(ndvi_map: np.ndarray, vmin: float = -0.2, vmax: float = 0.8) -> np.ndarray:
+    """map a 2d ndvi array onto a standard red-yellow-green vegetation colormap."""
+    norm = np.clip((ndvi_map - vmin) / max(vmax - vmin, 1e-6), 0.0, 1.0)
+    rgba = matplotlib.colormaps["RdYlGn"](norm)
+    return (rgba[..., :3] * 255).astype(np.uint8)
+
+
+@st.cache_data(show_spinner="Computing NDVI across all test patches...")
+def compute_dataset_ndvi_summary() -> Tuple[Dict[str, float], List[Dict[str, str]]]:
+    """compute overall and per-region ndvi mae/rmse for bicubic vs cnn on the test split."""
+    lr_all, hr_all, regions_all = get_test_split()
+    model, device, _ = get_trained_model()
+
+    bic_all = srm_common.bicubic_upsample(lr_all)
+    sr_all = srm_model.predict(model, lr_all, device, batch_size=32)
+
+    ndvi_hr = compute_ndvi(hr_all)
+    ndvi_bic = compute_ndvi(bic_all)
+    ndvi_cnn = compute_ndvi(sr_all)
+
+    diff_bic = ndvi_bic - ndvi_hr
+    diff_cnn = ndvi_cnn - ndvi_hr
+
+    overall = {
+        "mae_bic": float(np.mean(np.abs(diff_bic))),
+        "mae_cnn": float(np.mean(np.abs(diff_cnn))),
+        "rmse_bic": float(np.sqrt(np.mean(diff_bic ** 2))),
+        "rmse_cnn": float(np.sqrt(np.mean(diff_cnn ** 2))),
+        "n_patches": int(len(hr_all)),
+    }
+
+    rows: List[Dict[str, str]] = []
+    for reg in sorted(set(regions_all.tolist())):
+        mask = regions_all == reg
+        db = diff_bic[mask]
+        dc = diff_cnn[mask]
+        rows.append({
+            "Region": format_region_name(reg),
+            "Patches": str(int(np.sum(mask))),
+            "Bicubic MAE": f"{float(np.mean(np.abs(db))):.4f}",
+            "CNN MAE": f"{float(np.mean(np.abs(dc))):.4f}",
+            "Bicubic RMSE": f"{float(np.sqrt(np.mean(db ** 2))):.4f}",
+            "CNN RMSE": f"{float(np.sqrt(np.mean(dc ** 2))):.4f}",
+        })
+    return overall, rows
+
 def list_raw_tiles() -> Dict[str, str]:
     """discover raw sentinel-2 geotiff tiles in the local tiles folder."""
     found = sorted(glob.glob(os.path.join(RAW_TILES_DIR, "*.tif")))
@@ -1034,10 +1087,10 @@ def render_super_res_demo_tab(tiles_ready: bool) -> None:
                 section_header(
                     eyebrow="Close Inspection",
                     title="Before & After Zoom (400m)",
-                    subtitle="Slide across the zoomed center box to compare Bicubic (left) against CNN (right).",
+                    subtitle="Slide across the zoomed center box to compare the Original 10m image (left) against CNN 4x (right).",
                 )
                 split_pct = st.slider(
-                    "Bicubic (left) vs CNN (right)",
+                    "Original 10m (left) vs CNN 4x (right)",
                     min_value=0,
                     max_value=100,
                     value=50,
@@ -1047,15 +1100,15 @@ def render_super_res_demo_tab(tiles_ready: bool) -> None:
 
                 z0 = (crop_size - zoom_size) // 2 * srm_common.SCALE
                 zs = zoom_size * srm_common.SCALE
-                bic_zoom = bic_rgb[z0:z0 + zs, z0:z0 + zs]
+                orig_zoom = native_rgb[z0:z0 + zs, z0:z0 + zs]
                 sr_zoom = sr_rgb[z0:z0 + zs, z0:z0 + zs]
-                curtain_img = make_split_curtain(bic_zoom, sr_zoom, split_pct)
+                curtain_img = make_split_curtain(orig_zoom, sr_zoom, split_pct)
 
                 _, z_col, _ = st.columns([0.8, 1.4, 0.8])
                 with z_col:
                     image_frame(
                         curtain_img,
-                        f"400m Zoom — Left ({split_pct}%): Bicubic 4x | Right ({100 - split_pct}%): CNN 4x",
+                        f"400m Zoom — Left ({split_pct}%): Original 10m | Right ({100 - split_pct}%): CNN 4x",
                     )
 
     # secondary pre-generated regional gallery
@@ -1111,8 +1164,8 @@ def render_super_res_demo_tab(tiles_ready: bool) -> None:
                     )
 
 
-def render_vegetation_index_tab() -> None:
-    """render intentional coming-soon state for NDVI spectral validation."""
+def render_vegetation_index_tab(patches_ready: bool) -> None:
+    """render live ndvi spectral validation across the test split and individual patches."""
     section_header(
         eyebrow="Spectral Validation",
         title="Vegetation Index (NDVI)",
@@ -1120,33 +1173,119 @@ def render_vegetation_index_tab() -> None:
         first=True,
     )
 
-    st.markdown(status_chip("Waiting for test patches", "muted"), unsafe_allow_html=True)
     st.markdown(
-        "<div style='margin-top:0.5rem;'>"
+        "<div style='margin-top:0.25rem;'>"
         "<div class='ndvi-formula'>NDVI = (NIR - Red) / (NIR + Red)</div>"
         "</div>",
         unsafe_allow_html=True,
     )
 
-    # TODO(live-integration): once test patches arrive, compute NDVI = (B8 - B4) / (B8 + B4 + 1e-8)
-    # on both CNN predictions and ground-truth HR patches, then replace placeholders below.
+    model_ready = os.path.exists(CHECKPOINT_PATH)
+    if not patches_ready or not model_ready:
+        st.markdown(status_chip("Waiting for test patches", "muted"), unsafe_allow_html=True)
+        st.markdown("<div style='height: 0.75rem;'></div>", unsafe_allow_html=True)
+        m1, m2 = st.columns(2, gap="large")
+        with m1:
+            stat_tile("NDVI Average Error (MAE)", "--", "Waiting for data", tone="muted")
+        with m2:
+            stat_tile("NDVI Root Mean Error (RMSE)", "--", "Waiting for data", tone="muted")
+        return
+
+    # overall test-set summary (cached)
+    overall, region_rows = compute_dataset_ndvi_summary()
+    mae_diff = overall["mae_cnn"] - overall["mae_bic"]
+    rmse_diff = overall["rmse_cnn"] - overall["rmse_bic"]
 
     m1, m2 = st.columns(2, gap="large")
     with m1:
-        stat_tile("NDVI Average Error (MAE)", "--", "Waiting for data", tone="muted")
+        stat_tile(
+            label=f"Overall NDVI MAE ({overall['n_patches']} test patches)",
+            value=f"{overall['mae_cnn']:.4f}",
+            delta=f"{mae_diff:+.4f} vs bicubic (lower is better)",
+        )
     with m2:
-        stat_tile("NDVI Root Mean Error (RMSE)", "--", "Waiting for data", tone="muted")
+        stat_tile(
+            label=f"Overall NDVI RMSE ({overall['n_patches']} test patches)",
+            value=f"{overall['rmse_cnn']:.4f}",
+            delta=f"{rmse_diff:+.4f} vs bicubic (lower is better)",
+        )
 
-    st.markdown("<div style='height: 1.25rem;'></div>", unsafe_allow_html=True)
+    st.markdown("<div style='height: 0.75rem;'></div>", unsafe_allow_html=True)
+    with st.expander("View per-region NDVI error table", expanded=False):
+        st.dataframe(region_rows, width="stretch")
 
-    s1, s2, s3 = st.columns(3, gap="large")
+    # interactive per-patch ndvi maps
+    section_header(
+        eyebrow="Live Patch Inspection",
+        title="Patch Vegetation Maps",
+        subtitle="Pick any unseen test patch to compare its sharpened NDVI map against the real 10m reference.",
+    )
+
+    lr_all, hr_all, regions_all = get_test_split()
+    model, device, _ = get_trained_model()
+    unique_regions = sorted(set(regions_all.tolist()))
+
+    sel_col1, sel_col2, pop_col = st.columns([2, 1.2, 1], gap="medium")
+    with sel_col1:
+        selected_region = st.selectbox(
+            "Region",
+            options=unique_regions,
+            format_func=format_region_name,
+            key="ndvi_patch_region",
+        )
+
+    region_indices = np.where(regions_all == selected_region)[0]
+    with sel_col2:
+        patch_num = st.selectbox(
+            f"Test patch (1 to {len(region_indices)})",
+            options=list(range(1, len(region_indices) + 1)),
+            key="ndvi_patch_index",
+        )
+
+    with pop_col:
+        st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
+        with st.popover("How to read NDVI", width="stretch"):
+            st.markdown(
+                "**Green areas:** Dense, healthy vegetation (high NIR, low Red).\n\n"
+                "**Yellow / Red areas:** Bare soil, built-up urban areas, or water.\n\n"
+                "**Difference Map:** Darker means closer to the real 10m vegetation index."
+            )
+
+    idx = int(region_indices[patch_num - 1])
+    lr_patch = lr_all[idx:idx + 1]
+    hr_patch = hr_all[idx:idx + 1]
+
+    bic_patch = srm_common.bicubic_upsample(lr_patch)
+    sr_patch = srm_model.predict(model, lr_patch, device, batch_size=1)
+
+    ndvi_hr = compute_ndvi(hr_patch[0])
+    ndvi_bic = compute_ndvi(bic_patch[0])
+    ndvi_cnn = compute_ndvi(sr_patch[0])
+
+    err_bic = np.abs(ndvi_bic - ndvi_hr)
+    err_cnn = np.abs(ndvi_cnn - ndvi_hr)
+
+    p_mae_b, p_mae_c = float(np.mean(err_bic)), float(np.mean(err_cnn))
+    p_rmse_b = float(np.sqrt(np.mean((ndvi_bic - ndvi_hr) ** 2)))
+    p_rmse_c = float(np.sqrt(np.mean((ndvi_cnn - ndvi_hr) ** 2)))
+
+    st.markdown("<div style='height: 0.4rem;'></div>", unsafe_allow_html=True)
+    pm1, pm2 = st.columns(2, gap="large")
+    with pm1:
+        stat_tile("Patch NDVI MAE", f"{p_mae_c:.4f}", f"{(p_mae_c - p_mae_b):+.4f} vs bicubic")
+    with pm2:
+        stat_tile("Patch NDVI RMSE", f"{p_rmse_c:.4f}", f"{(p_rmse_c - p_rmse_b):+.4f} vs bicubic")
+
+    vmax = max(float(np.percentile(err_bic, 99)), 0.05)
+
+    st.markdown("<div style='height: 1.15rem;'></div>", unsafe_allow_html=True)
+    s1, s2, s3 = st.columns(3, gap="medium")
     with s1:
-        skeleton_slot("Model NDVI", "Vegetation map calculated from our sharpened output.")
+        image_frame(render_ndvi_rgb(ndvi_cnn), "Model NDVI (CNN 10m)")
     with s2:
-        skeleton_slot("Real NDVI", "Reference vegetation map from the real 10m image.")
+        image_frame(render_ndvi_rgb(ndvi_hr), "Real NDVI (Ground Truth 10m)")
     with s3:
-        skeleton_slot("Difference Map", "Shows where the two vegetation maps differ.")
-
+        image_frame(render_error_rgb(err_cnn, vmax), "Absolute Difference Map (|CNN - Real|)")
 
 def render_benchmarks_tab() -> None:
     """render all saved v2 benchmark metrics, visual sets, training curves, and ablations."""
@@ -1318,7 +1457,7 @@ def main() -> None:
         render_super_res_demo_tab(readiness["tiles"])
 
     with tab_ndvi:
-        render_vegetation_index_tab()
+        render_vegetation_index_tab(readiness["patches"])
 
     with tab_bench:
         render_benchmarks_tab()
