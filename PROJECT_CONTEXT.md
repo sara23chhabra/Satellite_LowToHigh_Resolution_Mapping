@@ -1,6 +1,6 @@
 # Sentinel-2 Super-Resolution Project: full context for a new teammate or AI assistant
 
-Last updated: 6 December 2026 (after the final model, the v2 data-amount test and the GitHub setup). This file is self-contained. Give it to any AI assistant
+Last updated: 6 December 2026 (8 December, evening: frontend brief added in section 12; paper rewritten with all experiments; GAN stage being run by Sara on Kaggle, result not yet known). This file is self-contained. Give it to any AI assistant
 (or person) joining the project so they know what exists, what was decided, and what is left.
 
 ---
@@ -24,7 +24,7 @@ to produce output on a 2.5 m grid. That last step is a demo only: it rests on a
 | CNN trained (100 epochs) and evaluated | Done: 37.90 dB PSNR on test, +0.45 dB over bicubic |
 | 10 m -> 2.5 m demo figures | Done (static PNGs) |
 | Data-amount test | Done on v1 and v2: more patches barely help (v2: +0.02 dB for 4x the data) |
-| IEEE-style draft paper (.docx, 6 pages) | Draft done, needs final numbers and reference check |
+| IEEE-style paper (.docx, 7 pages) | Rewritten 8 Dec with dataset v2, the four limit tests, the real-reference test and the real-pairs fine-tuning. Author block and reference check still open |
 | Second dataset "v2" (26 regions, UTM projection) | Done: 2,170 train / 420 val / 419 test |
 | Small CNN trained and evaluated on v2 | Done: 39.05 dB PSNR on test, +0.80 dB over bicubic (38.25 dB) |
 | Model-size test (v2) | Done: a 3.4M-parameter model gains about +0.1 dB more than the 0.93M one |
@@ -32,6 +32,8 @@ to produce output on a 2.5 m grid. That last step is a demo only: it rests on a
 | Unseen-region test (v2) | Done: a model that never saw 5 regions keeps 91% of the gain there (+0.70 vs +0.76 dB) |
 | **Final bigger model** (16 blocks, 96 features, 3.41M parameters) | Done: **39.13 dB PSNR on test, +0.88 dB over bicubic**. This is now `models_v2/srm_cnn_best.pt` |
 | Code on GitHub | Done: `github.com/sara23chhabra/Satellite_LowToHigh_Resolution_Mapping`, branch `main`. Data is NOT in git |
+| **Real-reference test of the 10 m -> 2.5 m step** | Done: against real 2.5 m images the CNN is about level with bicubic (-0.05 to +0.15 dB). The 40 m -> 10 m gain does NOT carry over |
+| **Stage 2: fine-tune on real pairs** (Colab, SEN2NAIPv2) | Done: +0.65 dB over bicubic on held-out real 2.5 m validation images (the Mac model was +0.03 there). Model `models_v2/srm_cnn_realpairs.pt`. On the independent benchmark: +0.33 to +0.78 dB over bicubic on all four sets (the Mac model was -0.05 to +0.15) |
 | Single-date target test | Not started |
 | Interactive demo app | Not started |
 | GAN stage | Not started, stretch goal only |
@@ -88,6 +90,7 @@ Set it to `"v1"` only to reproduce the first results.
 | `step6_data_test.py` | Trains on 25%, 50%, 100% of the data with equal steps | Done on v1 and v2 |
 | `step7_model_test.py` | Trains 3 model sizes with equal steps | Done on v2 |
 | `step8_specialist_test.py` | Fine-tunes a copy of the model on one land type at a time, compares with the general model | Done on v2 |
+| `step10_real_reference_test.py` | Scores bicubic and the CNN at 10 m -> 2.5 m against real 2.5 m images from the OpenSR-test benchmark. Needs Python 3.10+: run with `~/srm_py311/bin/python` | Done |
 | `step9_unseen_test.py` | Locks away 5 whole regions, trains on the other 21, compares 'seen' vs 'unseen' models on the locked regions. Saves `srm_cnn_unseen.pt` | Done on v2 |
 
 Naming trap: the "_v2" in `generate_patches_v2.py` and `make_slide_figures_v2.py` means
@@ -339,6 +342,64 @@ unseen regions are still in India, in the same season, from the same sensor. It 
 show the model works on other countries or seasons. The validation PSNR printed during this
 run (38.60 dB) is on a smaller validation set and must not be compared with 39.22 dB.
 
+### Real-reference test (`step10_real_reference_test.py`): the 10 m -> 2.5 m step, scored
+
+Data: the free OpenSR-test benchmark (Aybar et al., IEEE GRSL 2024, `pip install opensr-test`).
+Real single-date Sentinel-2 L2A patches at 10 m, paired with real 2.5 m images of the same
+ground, already colour-matched to Sentinel-2 (`HRharm`). Final model, no retraining.
+
+| Dataset | Images | Bicubic | CNN | Gain | CNN wins | SSIM bic / CNN | SAM bic / CNN |
+|---|---|---|---|---|---|---|---|
+| naip (USA, aerial) | 62 | 36.56 | 36.72 | +0.154 | 84% | 0.8955 / 0.8994 | 1.737 / 1.724 |
+| spain_crops (aerial) | 28 | 32.83 | 32.80 | -0.025 | 50% | 0.8319 / 0.8334 | 2.262 / 2.278 |
+| spain_urban (aerial) | 20 | 29.27 | 29.21 | -0.052 | 50% | 0.7133 / 0.7166 | 4.041 / 4.087 |
+| spot (SPOT satellite) | 9 | 33.11 | 33.12 | +0.009 | 44% | 0.8275 / 0.8312 | 1.894 / 2.102 |
+
+PSNR in dB against the real 2.5 m image. Agreement between the two sensors at 10 m (the
+2.5 m image averaged down, compared with Sentinel-2): naip 40.38, spain_crops 35.97,
+spain_urban 32.32, spot 35.91 dB.
+
+Reading: at the real 10 m -> 2.5 m step the CNN is about level with bicubic. The +0.88 dB
+measured at 40 m -> 10 m does not carry over. SSIM is slightly higher everywhere (+0.002 to
++0.004); PSNR and SAM are mixed. The only clear gain is on naip, where the two sensors agree
+best. This matches published findings that models trained on blurred copies lose their gain
+on real cross-sensor pairs. It is a measured answer to the "scale-invariance" assumption.
+
+Caveats: the reference comes from another sensor and date, so sensor mismatch is a large
+part of every error and hides small sharpening gains. The test images are single-date,
+from the USA and Spain, while the model was trained on median composites of India. Likely
+cause, untested: a real 10 m pixel is blurrier than our "plain 4x4 average" training input,
+so the network was trained to undo a milder blur than the real one.
+
+**Control (same benchmark images, 40 m -> 10 m, the scale the network was trained on):**
+
+| Dataset | Bicubic | CNN | Gain | CNN wins |
+|---|---|---|---|---|
+| naip | 38.68 | 39.43 | +0.745 | 98% |
+| spain_crops | 37.35 | 38.50 | +1.148 | 100% |
+| spain_urban | 32.83 | 33.49 | +0.656 | 100% |
+| spot | 35.70 | 36.14 | +0.434 | 100% |
+
+The network works as well on single-date images of the USA and Spain as on India (+0.88 dB)
+when the task is the one it was trained on. So training on Indian land and on median
+composites is NOT why the gain vanishes at 2.5 m. The loss comes from the real
+10 m -> 2.5 m step itself (different scale, different sensor).
+
+**Benchmark's own scores** (share of the changed detail; bicubic / CNN):
+
+| Dataset | Improvement | Hallucination | Omission |
+|---|---|---|---|
+| naip | 0.040 / 0.078 | 0.037 / 0.060 | 0.922 / 0.862 |
+| spain_crops | 0.076 / 0.119 | 0.064 / 0.088 | 0.860 / 0.793 |
+| spain_urban | 0.079 / 0.125 | 0.065 / 0.084 | 0.857 / 0.791 |
+| spot | 0.038 / 0.073 | 0.034 / 0.059 | 0.928 / 0.868 |
+
+Improvement = real detail added, hallucination = detail not in the real image, omission =
+real detail still missing. The CNN adds roughly twice as much real detail as false detail
+relative to bicubic, and its improvement share is above its hallucination share on all four
+sets, but 79 to 87% of the real fine detail is still missing. Bicubic's own non-zero
+improvement and hallucination values are the noise floor of the measure.
+
 ### What limits the model: summary of the tests
 
 - More patches: almost no gain (data test on v1 and on v2).
@@ -393,10 +454,120 @@ run (38.60 dB) is on a smaller validation set and must not be compared with 39.2
 ## 11. What we may and may not claim
 
 - Yes: "The CNN beats bicubic at 40 m -> 10 m by X dB on held-out patches."
-- Yes: "Applied to 10 m data, the output on a 2.5 m grid looks sharper than bicubic."
+- Careful: "Applied to 10 m data, the output on a 2.5 m grid looks slightly sharper than
+  bicubic" is true by eye, but against real 2.5 m images it is NOT measurably more accurate
+  than bicubic. Say both.
 - Yes: "On five Indian regions never used in training, the CNN keeps about 91% of its gain."
 - No: "The output has true 2.5 m resolution." There is no ground truth.
 - No: "The model works anywhere in the world / in any season." Not tested.
+
+## 11b. New direction (7 December): aim the project at SIH26142
+
+The project matches Smart India Hackathon 2026 problem statement SIH26142, "Deep Learning
+Based Super Resolution Mapping (SRM) from Medium Resolution Satellite Imageries" (NTRO,
+Software, Space Technology). In short it asks for: 10 m Sentinel-2 in, output finer than 4 m;
+a model of the team's choice trained on PAIRED medium/high-resolution images; geospatial and
+spectral consistency; pre-processing; accuracy assessment; validation against
+high-resolution references; support for crop monitoring, urban analysis, disaster
+assessment; and clear handling of uncertainty and error, because some detail is inferred.
+
+Scorecard today: done = Sentinel-2 input and 2.5 m grid output, pre-processing, spectral
+consistency (SAM), accuracy assessment, validation against high-resolution references
+(step 10). Missing = training on real pairs, uncertainty reporting, georeferenced output
+files, a downstream application.
+
+Sara has said time is not the constraint and wants the project made strong. Heavy training
+goes on Google Colab (her Mac is an M3 with 8 GB memory). Agreed order:
+
+1. Diagnosis: DONE (real-reference test and control, section 8b).
+2. Fine-tune the CNN on real pairs. Dataset chosen: SEN2NAIPv2 (`tacofoundation` on Hugging
+   Face, CC0). Its cross-sensor subset has 8,000 real pairs, Sentinel-2 10 m (130x130) with
+   NAIP 2.5 m (520x520), same 4 bands, 4x. USA only. Read with `tacoreader` 0.4.5 +
+   `rasterio`. A first-look notebook `SRM_look_at_real_pairs.ipynb` was given to Sara; its
+   output is pending. Keep OpenSR-test (especially Spain and SPOT) as the untouched exam.
+3. Generative stage: continue training the SAME CNN with a critic (GAN), keeping the L1 term,
+   plus a consistency rule (output averaged to 10 m must equal the input). Report sharpness
+   against hallucination with the benchmark scores.
+4. Uncertainty map (disagreement across flipped/rotated copies), checked against real error.
+5. More than one date as input (SEN2NAIPv2 has a 16-date subset).
+6. A downstream task (field boundaries or buildings, NDVI accuracy).
+7. Tool: Sentinel-2 scene in, GeoTIFF with 2.5 m coordinates and an uncertainty layer out,
+   plus the demo app.
+
+Earlier work (sections 8 to 8b) stays as the baseline and the evidence for why real pairs
+are needed.
+
+### Stage 2 result (8 December): fine-tuning on real pairs
+
+Notebook `SRM_stage2_finetune_real_pairs.ipynb`, run on a Colab T4 GPU. Facts about the data
+as loaded: 8,000 pairs, LR 130x130 and HR 520x520 uint16 (reflectance x 10000), band order
+red, green, blue, NIR (re-ordered to ours), HR already colour-matched to the LR. Reading
+over the internet is slow (5 s per pair), so the notebook downloads the one `.taco` file
+(about 10 GB) with `hf_hub_download` and opens it with `tacoreader.load(local_path)`.
+
+Setup: start from `srm_cnn_best.pt` (16 blocks, 96 features); pairs with correlation >= 0.80;
+validation = whole US states held out (300 images); images trimmed to 128x128 / 512x512;
+L1 loss that forgives a misalignment of up to 2 HR pixels ("best shift"); Adam, learning
+rate 1e-4 -> 1e-6 cosine, batch 16, LR crops 48x48, 20,000 steps (about 2.3 hours in total,
+0.42 s per step; the run was interrupted once and resumed from Google Drive).
+
+Validation (300 real 2.5 m images, best-shift PSNR): gain over bicubic rose from about
++0.03 dB (Mac model, quick-test estimate) to **+0.654 dB**, flat from about step 10,000.
+Final: PSNR 37.99 dB plain, 38.51 dB best-shift. Training loss (0.0103) is higher than
+validation loss (0.0080) because they are different places, not because of overfitting.
+
+By eye: lines that the Mac model rendered with zig-zag artefacts (a double track, a road)
+come out as clean, thinner lines that match the real 2.5 m image. Fine texture (individual
+trees, houses) is still missing.
+
+Full-run validation table (300 images): bicubic 37.85 dB best-shift; Mac model 37.89
+(+0.037, better on 57%); fine-tuned 38.51 (+0.654, better on 98%). "Consistency with input"
+(output box-averaged to 10 m versus the Sentinel-2 input): bicubic 57.88, Mac model 66.22,
+fine-tuned 48.41 dB.
+
+**Independent exam** (`step10_real_reference_test.py --model models_v2/srm_cnn_realpairs.pt`,
+OpenSR-test, real 10 m -> real 2.5 m). Mac model in brackets:
+
+| Dataset | Bicubic | Fine-tuned CNN | Gain | CNN wins | SAM bic / CNN |
+|---|---|---|---|---|---|
+| naip | 36.56 | 37.34 | +0.778 (was +0.154) | 100% | 1.737 / 1.595 |
+| spain_crops | 32.83 | 33.16 | +0.332 (was -0.025) | 79% | 2.262 / 2.112 |
+| spain_urban | 29.27 | 29.70 | +0.430 (was -0.052) | 85% | 4.041 / 3.727 |
+| spot | 33.11 | 33.75 | +0.641 (was +0.009) | 100% | 1.894 / 1.722 |
+
+SSIM also rises on all four. Benchmark scores, fine-tuned CNN (Mac model in brackets):
+improvement 0.132 / 0.169 / 0.182 / 0.113 (0.078 / 0.119 / 0.125 / 0.073); hallucination
+0.086 / 0.105 / 0.106 / 0.081 (0.060 / 0.088 / 0.084 / 0.059); omission 0.782 / 0.726 /
+0.712 / 0.806 (0.862 / 0.793 / 0.791 / 0.868), in the order naip, spain_crops, spain_urban,
+spot. Improvement stays above hallucination everywhere. Spain and SPOT were never seen in
+training in any form, so the gain is not specific to the USA or to aerial cameras.
+
+**The control flipped.** On the 40 m -> 10 m task the fine-tuned model is now WORSE than
+bicubic (-0.69 to -0.81 dB; the Mac model was +0.43 to +1.15). Together with the opposite
+result for the Mac model, this is a clean two-way finding: the blurred-copy task and the
+real 10 m -> 2.5 m task are different problems, and a network good at one is bad at the
+other. Most likely a real 10 m pixel is blurrier than a plain 4x4 average, so the real task
+needs stronger sharpening, which over-sharpens plain averages. Use `srm_cnn_best.pt` only
+for the 40 m -> 10 m results and `srm_cnn_realpairs.pt` for anything at 2.5 m.
+
+Consistency note: the drop to 48.4 dB is partly expected for the same reason (the check
+assumes a plain box average). Spectral accuracy against the real images (SAM) improved on
+all four sets. `step10_real_reference_test.py` now also prints the benchmark tool's own
+consistency scores (reflectance, spectral angle, position shift versus the input); not yet
+re-run with that table.
+
+### Stage 3 (GAN), written 8 December, not yet run
+
+Notebook `SRM_stage3_gan.ipynb` (Colab T4). Continues from
+`Drive/SRM_colab/srm_cnn_realpairs_full.pt`. Critic: patch critic, 8 conv layers with
+spectral normalisation, hinge loss, sees only the 2.5 m image (not the input). CNN loss =
+best-shift L1 + 3e-3 x adversarial term; the critic trains alone for the first 500 steps;
+10,000 steps; learning rates 5e-5 (CNN) and 1e-4 (critic). No perceptual (VGG) loss.
+Reports per validation: PSNR gain, sharpness (fine contrast as % of the real image),
+consistency. At the end it evaluates a "sharpness dial" (weight blends of the stage-2 and
+GAN networks at 0, 25, 50, 75, 100%) and saves `srm_gan.pt` and `srm_gan_half.pt` in the
+normal checkpoint format, so `step10_real_reference_test.py --model ...` can examine them.
+Has a QUICK mode; Claude could not run it.
 
 ## 12. Work plan: two people, working at the same time
 
@@ -456,6 +627,69 @@ below and the interfaces in section 5.
   with Google Drive needs extra Google Cloud setup. Revisit if the data starts changing.
 - Do not commit `.tif` or `.npy` files: GitHub rejects files over 100 MB.
 
+### Frontend brief (8 December): which model goes where
+
+**Read this before building the app. There are now two networks for two different jobs,
+and using the wrong one gives results worse than plain resizing.**
+
+| File in `models_v2/` | Trained on | Use it for | Never use it for |
+|---|---|---|---|
+| `srm_cnn_best.pt` | blurred copies of our Indian tiles (40 m -> 10 m) | Tab 1, test patches with live scores | the 2.5 m tab (there it is only level with bicubic) |
+| `srm_cnn_realpairs.pt` | the same network, fine-tuned on 8,000 real Sentinel-2 / 2.5 m aerial pairs | **Tab 2, real 10 m tile -> 2.5 m. This is the product model** | Tab 1 (there it is 0.7 to 0.8 dB WORSE than bicubic) |
+| `srm_gan.pt`, `srm_gan_half.pt` | GAN stage on top of `srm_cnn_realpairs.pt` | optional "sharper" choice in Tab 2 | anything, unless the files exist. They may never arrive |
+
+All files have the same format and the same architecture (16 blocks, 96 feature maps), so
+one loader serves all:
+
+```python
+from srm_model import load_trained_model, pick_device, predict
+device = pick_device()
+model, ckpt = load_trained_model("models_v2/srm_cnn_realpairs.pt", device)
+sr = predict(model, lr, device, batch_size=2)   # lr: (N, H, W, 4) float 0-1 -> (N, 4H, 4W, 4)
+```
+
+- Band order in every array: blue, green, red, near-infrared. Values 0 to 1 (raw tile / 10000).
+- If loading fails with a message about `weights_only`, load with
+  `torch.load(path, map_location="cpu", weights_only=False)` and build `SRMNet(n_features=
+  ckpt["n_features"], n_blocks=ckpt["n_blocks"])` by hand, as `step10_real_reference_test.py` does.
+- The network is 3.41 million numbers. For Tab 2 keep the input crop at about 160x160 pixels
+  (output 640x640) and `batch_size` 1 or 2, so it stays fast and fits in memory on a laptop.
+- Load each model once and cache it (`st.cache_resource` in Streamlit). Only load the GAN
+  files if `os.path.exists` says they are there.
+
+**What each tab must show and say**
+
+- Tab 1, "Accuracy test (40 m -> 10 m)": model `srm_cnn_best.pt`, data `load_split("test")`.
+  Headline to display: bicubic 38.25 dB, CNN 39.13 dB (+0.88 dB), better on 100% of 419 test
+  patches. Per-patch PSNR / SSIM / SAM are computed live with `all_metrics`.
+- Tab 2, "Sentinel-2 10 m -> 2.5 m": model `srm_cnn_realpairs.pt`, data = crops of the raw
+  tiles in `data/raw_tiles_v2/`. Show native 10 m, bicubic 4x and CNN 4x. There is no 2.5 m
+  truth for India, so no live score. Put this text on screen: "Estimate on a 2.5 m grid, not
+  true 2.5 m resolution. On an independent benchmark with real 2.5 m images this model beats
+  bicubic by 0.33 to 0.78 dB; 11 to 18% of the true fine detail is recovered, 8 to 11% of the
+  added detail is not real."
+- Tab 3 (optional), "Evidence": no computing, just show saved results. Pictures
+  `results_v2/10_real_reference_naip.png`, `..._spain_crops.png`, `..._spain_urban.png`,
+  `..._spot.png` (these are from the fine-tuned model) and the tables
+  `results_v2/real_reference_test.csv` (Mac model) and
+  `results_v2/real_reference_test_srm_cnn_realpairs.csv` (fine-tuned model). The benchmark
+  itself needs Python 3.10+ and a download, so do NOT run it inside the app.
+- Tab 4 (optional), "Vegetation index": NDVI from the CNN output versus bicubic, as in the
+  spec below.
+- Optional sharpness slider, only if the GAN file exists. Both networks have identical
+  layers, so a setting `a` between 0 and 1 is a plain blend of their weights:
+  `{k: (1 - a) * cnn_state[k] + a * gan_state[k] for k in cnn_state}`, loaded into a third
+  `SRMNet`. 0 = safe fine-tuned network, 1 = full GAN. Say on screen that higher settings
+  look sharper but are less accurate.
+
+**Numbers the app may quote** (all in this file, sections 8b and 11b): +0.88 dB at
+40 m -> 10 m; 91% of the gain kept on regions never seen; real-reference gains of the
+fine-tuned model +0.78 (USA aerial), +0.33 (Spain farmland), +0.43 (Spain cities), +0.64 dB
+(SPOT); the Mac model on the same test: +0.15, -0.03, -0.05, +0.01 dB.
+
+**Getting the files:** `git pull`. `models_v2/srm_cnn_realpairs.pt` is about 14 MB and is
+committed like code (Sara must have pushed it; if it is missing, ask her).
+
 ### Demo app spec (B2, B3)
 
 - One file, `demo_app.py`, built with Streamlit. Run with `streamlit run demo_app.py`.
@@ -491,8 +725,17 @@ sharpness-versus-fidelity trade-off, checked with SAM, not as an accuracy gain.
 
 - Project doc (decisions, limitations, glossary of every term, likely examiner questions):
   the Claude Doc "Sentinel-2 Super-Resolution Project: What We Did and Why".
-- Draft paper: `Sentinel2_SuperResolution_IEEE_Draft.docx` (6 pages, two-column, figures
-  embedded, v1 results).
+- Paper: `Sentinel2_SuperResolution_IEEE_Draft.docx` (7 pages, two-column). Rewritten on
+  8 December: title "Super-Resolution Mapping of Sentinel-2 Imagery from 10 m to 2.5 m: From
+  Synthetic Training Pairs to Real Cross-Sensor Pairs". It covers dataset v2, the final
+  model, the data / model-size / specialist / unseen-region tests, the real-reference test
+  with its control, and the real-pairs fine-tuning. The v1 experiment is one sentence. The
+  GAN is described as work in progress with no results claimed. Built by
+  `paper/build_paper.js` (node + `docx`); charts drawn by `paper/make_figs.py` from the
+  numbers in this file; figures in `paper/figs/`. Still open: the author block has
+  placeholders, references [1]-[20] were written from memory and are unchecked ([21], [22]
+  were taken from the dataset page, [23] is the SIH statement), and no picture of the
+  40 m -> 10 m examples or of the study regions is included.
 
 ## 15. Continuing this project in a new chat
 
@@ -509,21 +752,22 @@ sharpness-versus-fidelity trade-off, checked with SAM, not as an accuracy gain.
 - Browser downloads land in `~/Downloads`; she then needs a `cp` command into the SRM
   folder. A re-downloaded file may be saved as `name (1).py`.
 - `caffeinate -i` in front of long runs stops the Mac from sleeping.
+- A second Python (3.11, made with `uv`) lives in `~/srm_py311/` only for
+  `step10_real_reference_test.py`. Everything else still uses the system `python3` (3.9).
 
 **Open items, in order:**
 
-1. All planned training is done. Note `srm_cnn_unseen.pt` and the 'seen' numbers in the
+1. Follow the new direction in section 11b. Next action: read the output of the first-look
+   notebook, then write the Colab fine-tuning notebook.
+   All earlier planned training is done. Note `srm_cnn_unseen.pt` and the 'seen' numbers in the
    unseen-region test belong to the SMALL model (`srm_cnn_small.pt`). The GitHub repository exists and
    holds the final model. Not yet confirmed: that the teammate was added as a collaborator
    and that the tiles are shared from Google Drive.
-2. After those: update the paper (.docx) with v2 results, new figures from `results_v2/`
-   (`training_curve.png`, `5_psnr_by_region.png`, `6_examples_A.png`, a `7_demo_*.png`),
-   the model-size and specialist findings, and the unseen-region result. The paper is
-   generated by `paper/build_paper.js` (in the zip) with the `docx` npm library; figures go
-   in `paper/figs/`. It currently holds v1 numbers and v1 figures.
-3. Fix in paper and project doc: the EPSG:4326 export is described as "slight smoothing";
-   it more likely duplicated pixel columns. Table I must list 26 regions; the two loose
-   forest labels (Melghat, Nagarhole) should read "dry forest".
+2. Paper: rewritten on 8 December (see section 14). If the GAN run finishes, add its
+   numbers (validation table with the sharpness dial, and the benchmark exam of
+   `srm_gan.pt` / `srm_gan_half.pt`) to the Discussion or as a new subsection.
+3. The project doc (Claude Doc) still describes the EPSG:4326 export as "slight smoothing"
+   and has no v2 results. The paper no longer has this problem (it only reports v2).
 4. The project doc needs the model-size, specialist and unseen-region results.
 5. Demo app: not written. Either the teammate's assistant builds it or Sara asks for it.
 6. Unknown and worth asking: the presentation date, and the teammate's name.
