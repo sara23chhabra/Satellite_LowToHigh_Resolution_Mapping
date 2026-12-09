@@ -1,6 +1,6 @@
 # Sentinel-2 Super-Resolution Project: full context for a new teammate or AI assistant
 
-Last updated: 6 December 2026 (8 December, evening: frontend brief added in section 12; paper rewritten with all experiments; GAN stage being run by Sara on Kaggle, result not yet known). This file is self-contained. Give it to any AI assistant
+Last updated: 6 December 2026 (9 December: GAN stage finished on Kaggle. It is sharper but less accurate and adds artefacts, so it is NOT adopted. The product model stays `srm_cnn_realpairs.pt`. Paper updated). This file is self-contained. Give it to any AI assistant
 (or person) joining the project so they know what exists, what was decided, and what is left.
 
 ---
@@ -24,7 +24,7 @@ to produce output on a 2.5 m grid. That last step is a demo only: it rests on a
 | CNN trained (100 epochs) and evaluated | Done: 37.90 dB PSNR on test, +0.45 dB over bicubic |
 | 10 m -> 2.5 m demo figures | Done (static PNGs) |
 | Data-amount test | Done on v1 and v2: more patches barely help (v2: +0.02 dB for 4x the data) |
-| IEEE-style paper (.docx, 7 pages) | Rewritten 8 Dec with dataset v2, the four limit tests, the real-reference test and the real-pairs fine-tuning. Author block and reference check still open |
+| IEEE-style paper (.docx, 8 pages) | Rewritten 8-9 Dec with dataset v2, the four limit tests, the real-reference test, the real-pairs fine-tuning and the GAN result. Author block and reference check still open |
 | Second dataset "v2" (26 regions, UTM projection) | Done: 2,170 train / 420 val / 419 test |
 | Small CNN trained and evaluated on v2 | Done: 39.05 dB PSNR on test, +0.80 dB over bicubic (38.25 dB) |
 | Model-size test (v2) | Done: a 3.4M-parameter model gains about +0.1 dB more than the 0.93M one |
@@ -34,9 +34,10 @@ to produce output on a 2.5 m grid. That last step is a demo only: it rests on a
 | Code on GitHub | Done: `github.com/sara23chhabra/Satellite_LowToHigh_Resolution_Mapping`, branch `main`. Data is NOT in git |
 | **Real-reference test of the 10 m -> 2.5 m step** | Done: against real 2.5 m images the CNN is about level with bicubic (-0.05 to +0.15 dB). The 40 m -> 10 m gain does NOT carry over |
 | **Stage 2: fine-tune on real pairs** (Colab, SEN2NAIPv2) | Done: +0.65 dB over bicubic on held-out real 2.5 m validation images (the Mac model was +0.03 there). Model `models_v2/srm_cnn_realpairs.pt`. On the independent benchmark: +0.33 to +0.78 dB over bicubic on all four sets (the Mac model was -0.05 to +0.15) |
+| **Stage 3: GAN on top of the fine-tuned CNN** (Kaggle) | Done, negative result: full GAN is 0.48 dB WORSE than bicubic on validation, with line/hatch artefacts. Not adopted. The independent benchmark confirms it: -0.37 to -0.65 dB against bicubic, false detail doubled |
 | Single-date target test | Not started |
 | Interactive demo app | Not started |
-| GAN stage | Not started, stretch goal only |
+| Uncertainty map, several dates as input, georeferenced output, downstream task | Not started |
 
 ## 3. Environment
 
@@ -556,18 +557,61 @@ all four sets. `step10_real_reference_test.py` now also prints the benchmark too
 consistency scores (reflectance, spectral angle, position shift versus the input); not yet
 re-run with that table.
 
-### Stage 3 (GAN), written 8 December, not yet run
+### Stage 3 result (9 December): GAN stage, a negative result
 
-Notebook `SRM_stage3_gan.ipynb` (Colab T4). Continues from
-`Drive/SRM_colab/srm_cnn_realpairs_full.pt`. Critic: patch critic, 8 conv layers with
-spectral normalisation, hinge loss, sees only the 2.5 m image (not the input). CNN loss =
-best-shift L1 + 3e-3 x adversarial term; the critic trains alone for the first 500 steps;
-10,000 steps; learning rates 5e-5 (CNN) and 1e-4 (critic). No perceptual (VGG) loss.
-Reports per validation: PSNR gain, sharpness (fine contrast as % of the real image),
-consistency. At the end it evaluates a "sharpness dial" (weight blends of the stage-2 and
-GAN networks at 0, 25, 50, 75, 100%) and saves `srm_gan.pt` and `srm_gan_half.pt` in the
-normal checkpoint format, so `step10_real_reference_test.py --model ...` can examine them.
-Has a QUICK mode; Claude could not run it.
+Notebook `SRM_stage3_gan_KAGGLE.ipynb`, run as a background version on Kaggle (GPU T4,
+85.9 minutes of training). Colab had no free GPU that day. Setup: continues from
+`srm_cnn_realpairs.pt`; critic = 8 conv layers with spectral normalisation (7.13 million
+numbers), sees only the 2.5 m image, hinge loss; CNN loss = best-shift L1 + 3e-3 x
+adversarial term; no perceptual (VGG) loss; critic alone for the first 300 steps; 6,000
+steps; learning rates 5e-5 (CNN) and 1e-4 (critic); 3,000 training pairs; validation on 200
+images from held-out states (Maine, South Dakota, Virginia, Idaho, Tennessee).
+
+"Sharpness" = mean absolute difference between neighbouring pixels, as a percentage of the
+same value in the real 2.5 m image. The "dial" blends the weights of the stage-2 network
+(0%) and the GAN network (100%).
+
+| Setting | PSNR best-shift | vs bicubic | better than bicubic on | sharpness | consistency |
+|---|---|---|---|---|---|
+| bicubic | 37.85 dB | | | 31% | 57.89 dB |
+| dial 0% (stage-2 CNN) | 38.53 | +0.674 | 98% | 35% | 48.38 |
+| dial 25% | 38.48 | +0.621 | 98% | 36% | 48.78 |
+| dial 50% | 38.33 | +0.479 | 88% | 40% | 48.68 |
+| dial 75% | 38.03 | +0.179 | 63% | 48% | 47.89 |
+| dial 100% (full GAN) | 37.37 | -0.484 | 29% | 68% | 45.89 |
+
+Reading:
+- The full GAN doubles the fine contrast (35% -> 68%) but is less accurate than bicubic.
+- Training was unstable: at the 12 checkpoints, 500 steps apart, sharpness jumped between
+  36% and 118% and the gain over bicubic between +0.41 and -2.74 dB. The LAST checkpoint was
+  used, without choosing a good one.
+- In the pictures (`gan_examples_full.png`) the full GAN adds regular line and hatch
+  patterns that are not in the real image: invented texture.
+- The dial works smoothly, but middle settings give up accuracy for little sharpness.
+- Decision: the GAN is not adopted. `srm_cnn_realpairs.pt` stays the product model. This is
+  reported in the paper as a negative result and as an illustration of "sharper is not more
+  accurate", which is exactly what SIH26142 warns about.
+- **Benchmark exam of `srm_gan_full.pt`** (`results_v2/real_reference_test_srm_gan_full.csv`),
+  in the order naip, spain_crops, spain_urban, spot. PSNR gain over bicubic: -0.506, -0.646,
+  -0.365, -0.405 dB (better than bicubic on 15%, 18%, 25%, 22% of images). SSIM and SAM worse
+  than bicubic on all four. Improvement 0.180, 0.205, 0.219, 0.166 (fine-tuned CNN: 0.132,
+  0.169, 0.182, 0.113). Hallucination 0.211, 0.170, 0.167, 0.190 (fine-tuned CNN: 0.086,
+  0.105, 0.106, 0.081). Omission 0.609, 0.624, 0.614, 0.643. So the GAN adds more real detail
+  than the fine-tuned CNN but twice as much false detail, and on naip and spot the false
+  detail exceeds the real detail. Consistency with the input (benchmark tool, bicubic / GAN):
+  reflectance 0.0018/0.0026, 0.0021/0.0032, 0.0038/0.0057, 0.0035/0.0049; spectral angle
+  0.40/0.59, 0.41/0.61, 0.81/1.19, 0.65/0.90 degrees; position shift at most 0.02 pixel.
+  On the 40 m -> 10 m control the GAN is 1.6 to 3.1 dB below bicubic.
+- Careful: this exam run overwrote `results_v2/10_real_reference_*.png` with pictures of the
+  GAN output. To get the fine-tuned model's pictures back (and its consistency table, not
+  yet recorded), re-run `step10_real_reference_test.py --model models_v2/srm_cnn_realpairs.pt`.
+- `srm_gan_half_full.pt` was not examined. A `.pt` file is a zip archive: Safari unpacks it
+  into a folder on download and Chrome may name it `.zip`; just copy that zip to a `.pt` name.
+- If retried: lower the adversarial weight (1e-3 or less), add a perceptual loss, average
+  the generator weights over time, keep the best checkpoint by validation instead of the last.
+
+Files (Kaggle Output, folder `SRM_out`): `srm_gan_full.pt` (full GAN),
+`srm_gan_half_full.pt` (dial 50%), both in the normal checkpoint format.
 
 ## 12. Work plan: two people, working at the same time
 
@@ -636,7 +680,7 @@ and using the wrong one gives results worse than plain resizing.**
 |---|---|---|---|
 | `srm_cnn_best.pt` | blurred copies of our Indian tiles (40 m -> 10 m) | Tab 1, test patches with live scores | the 2.5 m tab (there it is only level with bicubic) |
 | `srm_cnn_realpairs.pt` | the same network, fine-tuned on 8,000 real Sentinel-2 / 2.5 m aerial pairs | **Tab 2, real 10 m tile -> 2.5 m. This is the product model** | Tab 1 (there it is 0.7 to 0.8 dB WORSE than bicubic) |
-| `srm_gan.pt`, `srm_gan_half.pt` | GAN stage on top of `srm_cnn_realpairs.pt` | optional "sharper" choice in Tab 2 | anything, unless the files exist. They may never arrive |
+| `srm_gan_full.pt`, `srm_gan_half_full.pt` | GAN stage on top of `srm_cnn_realpairs.pt` (9 Dec) | optional demonstration of "sharper but less accurate" in Tab 2, clearly labelled | the default view. The full GAN is worse than bicubic and adds artefacts |
 
 All files have the same format and the same architecture (16 blocks, 96 feature maps), so
 one loader serves all:
@@ -676,7 +720,7 @@ sr = predict(model, lr, device, batch_size=2)   # lr: (N, H, W, 4) float 0-1 -> 
   itself needs Python 3.10+ and a download, so do NOT run it inside the app.
 - Tab 4 (optional), "Vegetation index": NDVI from the CNN output versus bicubic, as in the
   spec below.
-- Optional sharpness slider, only if the GAN file exists. Both networks have identical
+- Optional sharpness slider, only if the GAN file (`srm_gan_full.pt`) exists. Default 0. Label it "experimental: looks sharper, is less accurate, can invent texture". Both networks have identical
   layers, so a setting `a` between 0 and 1 is a plain blend of their weights:
   `{k: (1 - a) * cnn_state[k] + a * gan_state[k] for k in cnn_state}`, loaded into a third
   `SRMNet`. 0 = safe fine-tuned network, 1 = full GAN. Say on screen that higher settings
@@ -725,16 +769,16 @@ sharpness-versus-fidelity trade-off, checked with SAM, not as an accuracy gain.
 
 - Project doc (decisions, limitations, glossary of every term, likely examiner questions):
   the Claude Doc "Sentinel-2 Super-Resolution Project: What We Did and Why".
-- Paper: `Sentinel2_SuperResolution_IEEE_Draft.docx` (7 pages, two-column). Rewritten on
-  8 December: title "Super-Resolution Mapping of Sentinel-2 Imagery from 10 m to 2.5 m: From
+- Paper: `Sentinel2_SuperResolution_IEEE_Draft.docx` (8 pages, two-column). Rewritten on
+  8 December, GAN result added on 9 December: title "Super-Resolution Mapping of Sentinel-2 Imagery from 10 m to 2.5 m: From
   Synthetic Training Pairs to Real Cross-Sensor Pairs". It covers dataset v2, the final
   model, the data / model-size / specialist / unseen-region tests, the real-reference test
-  with its control, and the real-pairs fine-tuning. The v1 experiment is one sentence. The
-  GAN is described as work in progress with no results claimed. Built by
+  with its control, the real-pairs fine-tuning, and the GAN stage as a negative result
+  (Tables VII and VIII, Fig. 5). The v1 experiment is one sentence. Built by
   `paper/build_paper.js` (node + `docx`); charts drawn by `paper/make_figs.py` from the
   numbers in this file; figures in `paper/figs/`. Still open: the author block has
-  placeholders, references [1]-[20] were written from memory and are unchecked ([21], [22]
-  were taken from the dataset page, [23] is the SIH statement), and no picture of the
+  placeholders, references [1]-[20] and [24] were written from memory and are unchecked
+  ([21], [22] were taken from the dataset page, [23] is the SIH statement), and no picture of the
   40 m -> 10 m examples or of the study regions is included.
 
 ## 15. Continuing this project in a new chat
@@ -763,9 +807,8 @@ sharpness-versus-fidelity trade-off, checked with SAM, not as an accuracy gain.
    unseen-region test belong to the SMALL model (`srm_cnn_small.pt`). The GitHub repository exists and
    holds the final model. Not yet confirmed: that the teammate was added as a collaborator
    and that the tiles are shared from Google Drive.
-2. Paper: rewritten on 8 December (see section 14). If the GAN run finishes, add its
-   numbers (validation table with the sharpness dial, and the benchmark exam of
-   `srm_gan.pt` / `srm_gan_half.pt`) to the Discussion or as a new subsection.
+2. Paper: complete with all experiments including the GAN and its benchmark exam
+   (Table VIII). See section 14.
 3. The project doc (Claude Doc) still describes the EPSG:4326 export as "slight smoothing"
    and has no v2 results. The paper no longer has this problem (it only reports v2).
 4. The project doc needs the model-size, specialist and unseen-region results.
