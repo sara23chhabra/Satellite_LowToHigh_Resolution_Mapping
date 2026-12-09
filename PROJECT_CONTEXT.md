@@ -777,8 +777,15 @@ sharpness-versus-fidelity trade-off, checked with SAM, not as an accuracy gain.
   (Tables VII and VIII, Fig. 5). The v1 experiment is one sentence. Built by
   `paper/build_paper.js` (node + `docx`); charts drawn by `paper/make_figs.py` from the
   numbers in this file; figures in `paper/figs/`. Still open: the author block has
-  placeholders, references [1]-[20] and [24] were written from memory and are unchecked
-  ([21], [22] were taken from the dataset page, [23] is the SIH statement), and no picture of the
+  placeholders. References: the list now has 20 entries, ordered newest first (Sara's
+  choice; IEEE normally orders by first citation), with all in-text numbers renumbered to
+  match. Four were dropped as barely used: ResNet, the L1/L2 loss paper, SGDR and PyTorch.
+  All 24 original entries were checked on 9 December against publisher, arXiv, CVF
+  or library records and all exist with the cited authors, venue and year; [21] and [22] were
+  completed (full author lists, article number). Page ranges of [3], [13], [14], [15], [18]
+  were not shown on the pages opened and rest on the standard citation. [23] is the SIH
+  statement (web). One wording was softened: [15] is now cited for "better restoration
+  quality than L2", not "sharper"; and no picture of the
   40 m -> 10 m examples or of the study regions is included.
 
 ## 15. Continuing this project in a new chat
@@ -814,7 +821,8 @@ sharpness-versus-fidelity trade-off, checked with SAM, not as an accuracy gain.
 4. The project doc needs the model-size, specialist and unseen-region results.
 5. Demo app: not written. Either the teammate's assistant builds it or Sara asks for it.
 6. Unknown and worth asking: the presentation date, and the teammate's name.
-7. References in the paper are unverified. Bengaluru/Mandya v1 settings are unconfirmed.
+7. References in the paper were verified on 9 December (see section 14). Bengaluru/Mandya
+   v1 settings are unconfirmed (v1 is no longer used in the paper).
 
 **Project doc:** "Sentinel-2 Super-Resolution Project: What We Did and Why", a Claude Doc at
 https://claude.ai/artifact/J2zH6ZRtb69fZqFx6M199N . It has a "Work plan for two people"
