@@ -98,10 +98,13 @@ def predict(model, lr, device, batch_size=16):
 
 
 def load_trained_model(checkpoint_path, device):
-    """Load the best model saved by step3_train.py."""
+    """Load a trained model checkpoint saved by step3_train.py or fine-tuning."""
     if not os.path.exists(checkpoint_path):
         raise SystemExit("No trained model at %s\nRun step3_train.py first." % checkpoint_path)
-    ckpt = torch.load(checkpoint_path, map_location="cpu")
+    try:
+        ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+    except TypeError:
+        ckpt = torch.load(checkpoint_path, map_location="cpu")
     model = SRMNet(n_features=ckpt["n_features"], n_blocks=ckpt["n_blocks"])
     model.load_state_dict(ckpt["model"])
     model.to(device).eval()
