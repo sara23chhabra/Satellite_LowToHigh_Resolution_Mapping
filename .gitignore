@@ -4,3 +4,4 @@ __pycache__/
 *.tif
 *.npy
 results_v2_small/
+paper/
